@@ -1326,6 +1326,33 @@ const CAPITATION_UC_2569 = {
 const loadCapitation = () => CAPITATION_UC_2569;
 const fmtArrow = (n) => ((Number(n) || 0) < 0 ? '▼ ' : '') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('th-TH');
 const fmtD = (n) => (n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const formatThaiDateTime = (iso, fullYear = false) => {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Bangkok',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const get = (t) => parts.find(p => p.type === t)?.value || '';
+    const day = parseInt(get('day'), 10);
+    const mon = THAI_MONTHS_SHORT[Math.max(0, parseInt(get('month'), 10) - 1)] || '';
+    const beYear = parseInt(get('year'), 10) + 543;
+    const yr = fullYear ? beYear : String(beYear).slice(-2);
+    const hh = get('hour') === '24' ? '00' : get('hour');
+    const mm = get('minute');
+    return `${day} ${mon} ${yr} · ${hh}:${mm} น.`;
+  } catch {
+    return '';
+  }
+};
 const fmtS = (n) => {
   const v = Math.abs(Math.round(n || 0));
   if (v >= 1000000) return `${(v / 1e6).toFixed(2)}M`;
@@ -1579,6 +1606,7 @@ export default function App() {
   const [withdraws, setWithdraws] = useState(OFFLINE_WITHDRAWS);
   const [withdrawCatFilter, setWithdrawCatFilter] = useState('ALL');
   const [showWithdrawDetail, setShowWithdrawDetail] = useState(false);
+  const [lastUpdatedInfo, setLastUpdatedInfo] = useState(null);
   const [physicals, setPhysicals] = useState(OFFLINE_PHYSICAL_DATA);
   const [thais, setThais] = useState(OFFLINE_THAI_DATA);
   const [herbals, setHerbals] = useState(OFFLINE_HERBAL_DATA);
@@ -1652,7 +1680,7 @@ export default function App() {
       setLoading(true);
 
       try {
-        const [resC, resE, resHos, resP, resPhy, resThai, resHerbal, resPpfs, resW] = await Promise.allSettled([
+        const [resC, resE, resHos, resP, resPhy, resThai, resHerbal, resPpfs, resW, resLU] = await Promise.allSettled([
           fetch(`${API_BASE_URL}/api/claims`).then(r => r.json()),
           fetch(`${API_BASE_URL}/api/expenses`).then(r => r.json()),
           fetch(`${API_BASE_URL}/api/hospitals`).then(r => r.json()),
@@ -1662,6 +1690,7 @@ export default function App() {
           fetch(`${API_BASE_URL}/api/herbal`).then(r => r.json()).catch(() => fetch(`${API_BASE_URL}/api/herbals`).then(r => r.json())),
           fetch(`${API_BASE_URL}/api/ppfs`).then(r => r.json()).catch(() => fetch(`${API_BASE_URL}/api/claims`).then(r => r.json())),
           fetch(`${API_BASE_URL}/api/withdraws`).then(r => r.json()).catch(() => []),
+          fetch(`${API_BASE_URL}/api/last-updated`).then(r => r.json()).catch(() => null),
         ]);
 
         if (resC.status === 'fulfilled' && Array.isArray(resC.value) && resC.value.length > 0) {
@@ -1686,6 +1715,10 @@ export default function App() {
           setWithdraws(resW.value);
         } else {
           setWithdraws(OFFLINE_WITHDRAWS);
+        }
+
+        if (resLU && resLU.status === 'fulfilled' && resLU.value && resLU.value.last_updated) {
+          setLastUpdatedInfo(resLU.value);
         }
 
         if (resPhy && resPhy.status === 'fulfilled' && Array.isArray(resPhy.value) && resPhy.value.length > 0) {
@@ -4076,8 +4109,17 @@ export default function App() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
-                <div className="bg-[#064e3b] text-white text-[11px] font-bold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm">
+              <div className="flex items-center flex-wrap justify-end gap-2.5">
+                {lastUpdatedInfo?.last_updated && formatThaiDateTime(lastUpdatedInfo.last_updated) && (
+                  <div
+                    title={`อัปเดตข้อมูลล่าสุด: ${formatThaiDateTime(lastUpdatedInfo.last_updated, true)} (ตาราง: ${lastUpdatedInfo.latest_table || 'railway'})`}
+                    className="text-[11px] font-bold text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span>อัปเดตล่าสุด: {formatThaiDateTime(lastUpdatedInfo.last_updated)}</span>
+                  </div>
+                )}
+                <div className="bg-[#064e3b] text-white text-[11px] font-bold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm whitespace-nowrap">
                   <CheckCircle2 size={14} className="text-[#34d399]" /> PUBLIC HEALTH APPROVED
                 </div>
                 <div className="text-xs font-bold text-[#475569] bg-white border border-[#e2e8f0] px-3.5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm">
@@ -6961,6 +7003,12 @@ export default function App() {
                   <div className="text-sm font-black text-emerald-300">
                     {PAYABLE_HOSP_OPTIONS.find(h => h.code === payableHosp)?.label}
                   </div>
+                  {lastUpdatedInfo?.last_updated && formatThaiDateTime(lastUpdatedInfo.last_updated) && (
+                    <div className="text-[10.5px] font-semibold text-emerald-200/90 mt-1 flex items-center justify-end gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                      <span>อัปเดตล่าสุด: {formatThaiDateTime(lastUpdatedInfo.last_updated)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
